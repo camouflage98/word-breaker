@@ -1,0 +1,1504 @@
+<meta charset="utf-8">
+<title>Word Breaker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@400;500;700;900&family=Black+Han+Sans&display=swap">
+<style>
+  /* Layout: one arcade screen. Scoreboard on top, the play field in the middle, key guide below.
+     Single dark look on purpose (an arcade cabinet), so there is no light theme. */
+  :root {
+    --ink: #15122a;        /* page and field ground, a blue-violet ink */
+    --ink-2: #1e1a3b;      /* raised panels */
+    --line: #36315f;       /* borders, grid lines */
+    --fg: #f4efe4;         /* warm white text */
+    --muted: #a9a3c6;      /* secondary text */
+    --p1: #ff7a59;         /* Player 1: coral */
+    --p2: #4cc9f0;         /* Player 2: sky */
+    --gold: #ffd166;       /* power-ups, score */
+    --bad: #ff8f8f;        /* error text */
+    --card: rgba(21, 18, 42, 0.92);
+    --display: "Bungee", "Rubik", system-ui, sans-serif;
+    --ui: "Rubik", "Black Han Sans", system-ui, sans-serif;
+    color-scheme: dark;
+  }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body { background: var(--ink); color: var(--fg); font-family: var(--ui); font-size: 15px; }
+
+  .app {
+    min-height: 100%;
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+    padding-block: 12px 16px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    box-sizing: border-box;
+  }
+  .frame { width: 100%; max-width: min(960px, max(320px, calc((100dvh - 200px) * 1.6))); display: flex; flex-direction: column; gap: 10px; }
+
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .brand { font-family: var(--display); font-weight: 400; font-size: clamp(20px, 3.2vw, 28px); letter-spacing: 0.02em; line-height: 1; margin: 0; }
+  .brand .a { color: var(--p1); } .brand .b { color: var(--p2); }
+  .tools { display: flex; gap: 8px; align-items: center; }
+  .net-pill { font-size: 12px; color: var(--gold); border: 1px solid color-mix(in srgb, var(--gold) 45%, var(--line)); border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
+  .icon-btn {
+    font: 500 13px var(--ui); color: var(--fg); background: var(--ink-2);
+    border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; cursor: pointer;
+  }
+  .icon-btn:hover { border-color: var(--muted); }
+  .icon-btn:disabled { opacity: 0.45; cursor: default; }
+
+  .hud { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
+  .chip { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; }
+  .chip.right { justify-content: flex-end; text-align: right; }
+  .dot { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  .chip .name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip .num { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .center { display: flex; align-items: center; gap: 14px; font-variant-numeric: tabular-nums; }
+  .hearts { color: var(--p1); letter-spacing: 2px; font-size: 16px; }
+  .hearts .off { color: var(--line); }
+  .score { font-family: var(--display); color: var(--gold); font-size: 18px; }
+  .left { color: var(--muted); font-size: 13px; white-space: nowrap; }
+
+  .stage { position: relative; width: 100%; }
+  canvas { display: block; width: 100%; height: auto; aspect-ratio: 960 / 600; border-radius: 14px; border: 1px solid var(--line); background: var(--ink); touch-action: none; }
+
+  .overlay { position: absolute; inset: 0; display: grid; place-items: end center; padding: 16px; pointer-events: none; }
+  .overlay.mid { place-items: center; }
+  .card {
+    pointer-events: auto; width: min(620px, 100%); box-sizing: border-box; max-height: 100%; overflow: auto;
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .card h2 { font-family: var(--display); font-weight: 400; margin: 0; font-size: 24px; text-wrap: balance; }
+  .card p { margin: 0; color: var(--muted); }
+
+  label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; min-width: 0; }
+  input[type="text"] {
+    font: 700 16px var(--ui); color: var(--fg); background: var(--ink); border: 1px solid var(--line);
+    border-radius: 10px; padding: 9px 12px; width: 100%; box-sizing: border-box; text-transform: none; letter-spacing: 0;
+  }
+  #word { font-size: 22px; font-weight: 900; }
+  input[type="text"]:focus-visible, .icon-btn:focus-visible, .go:focus-visible, .seg input:focus-visible + span, .btn:focus-visible, .game-row:focus-visible {
+    outline: 2px solid var(--gold); outline-offset: 2px;
+  }
+  .word-row { display: flex; align-items: flex-end; gap: 10px; }
+  .word-row label { flex: 1; }
+  .count { font-size: 13px; color: var(--muted); padding-bottom: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .names { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .names .p1 input { border-color: color-mix(in srgb, var(--p1) 60%, var(--line)); }
+  .names .p2 input { border-color: color-mix(in srgb, var(--p2) 60%, var(--line)); }
+  .opts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .seg label { position: relative; cursor: pointer; }
+  .seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .seg span { display: block; padding: 7px 12px; font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+  .seg input:checked + span { background: var(--fg); color: var(--ink); }
+  .seg input:disabled + span { opacity: 0.4; }
+  .go, .btn {
+    font: 400 15px var(--display); letter-spacing: 0.04em; cursor: pointer; border-radius: 999px;
+    padding: 9px 20px; border: 0; color: var(--ink); background: var(--gold); white-space: nowrap;
+  }
+  .go { margin-left: auto; }
+  .go:disabled, .btn:disabled { opacity: 0.4; cursor: default; filter: none; }
+  .btn.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  .btn.small { font-size: 12px; padding: 6px 12px; }
+  .go:not(:disabled):hover, .btn:not(:disabled):hover { filter: brightness(1.08); }
+
+  /* online panel */
+  .online { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .online-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .online-row .or { color: var(--muted); font-size: 13px; }
+  #joinCode { width: 6.5em; text-transform: uppercase; letter-spacing: 0.2em; font-family: var(--display); font-weight: 400; }
+  .games { display: flex; flex-direction: column; gap: 6px; }
+  .games-title { font-size: 12px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+  .game-row {
+    display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer;
+    font: 500 14px var(--ui); color: var(--fg); background: var(--ink); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 12px; min-width: 0;
+  }
+  .game-row:hover { border-color: var(--p2); }
+  .game-row .gw { font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .game-row .gc { font-family: var(--display); color: var(--gold); font-size: 13px; letter-spacing: 0.1em; }
+  .code-box { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .code-box .lbl { color: var(--muted); font-size: 13px; }
+  .code-box .code { font-family: var(--display); font-size: 30px; letter-spacing: 0.18em; color: var(--gold); line-height: 1; }
+  .status { color: var(--fg); font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  .status .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); animation: pulse 1.2s ease-in-out infinite; flex: none; }
+  .status.ok .pulse { background: var(--p2); animation: none; }
+  @keyframes pulse { 50% { opacity: 0.25; } }
+  .note { color: var(--muted); font-size: 13px; margin: 0; }
+  .err { color: var(--bad); font-size: 13px; margin: 0; }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+  .stat { background: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .stat b { font-family: var(--display); font-weight: 400; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .stat small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+  .row .note { margin-right: auto; }
+
+  .keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; color: var(--muted); font-size: 13px; }
+  .keys span { white-space: nowrap; }
+  kbd { font: 500 12px var(--ui); color: var(--fg); background: var(--ink-2); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; }
+  .k1 { color: var(--p1); font-weight: 700; } .k2 { color: var(--p2); font-weight: 700; }
+
+  @media (prefers-reduced-motion: reduce) { .status .pulse { animation: none; } }
+  @media (max-width: 640px) {
+    .overlay.flow { position: static; padding: 10px 0 0; }
+    .overlay.flow .card { width: 100%; max-height: none; }
+    .names { grid-template-columns: 1fr; }
+    .hud { grid-template-columns: 1fr 1fr; }
+    .hud .center { grid-column: 1 / -1; grid-row: 1; justify-content: center; }
+    .go { margin-left: 0; width: 100%; }
+  }
+</style>
+
+<div class="app">
+  <div class="frame">
+    <div class="topbar">
+      <h1 class="brand"><span class="a">WORD</span> <span class="b">BREAKER</span></h1>
+      <div class="tools">
+        <span class="net-pill" id="netPill" hidden></span>
+        <button class="icon-btn" id="pauseBtn" type="button">Pause</button>
+        <button class="icon-btn" id="soundBtn" type="button">Sound on</button>
+      </div>
+    </div>
+
+    <div class="hud" aria-live="off">
+      <div class="chip" id="chip1"><span class="dot" style="background:var(--p1)"></span><span class="name" id="n1">Player 1</span><span class="num" id="s1">0 bricks</span></div>
+      <div class="center"><span class="hearts" id="hearts"></span><span class="score" id="score">0</span><span class="left" id="left">0 left</span></div>
+      <div class="chip right" id="chip2"><span class="num" id="s2">0 bricks</span><span class="name" id="n2">Player 2</span><span class="dot" style="background:var(--p2)"></span></div>
+    </div>
+
+    <div class="stage">
+      <canvas id="game" width="960" height="600" aria-label="Game field"></canvas>
+
+      <!-- Start screen -->
+      <div class="overlay flow" id="setup">
+        <form class="card" id="setupForm" autocomplete="off">
+          <div class="word-row">
+            <label class="field" for="word">Type a word or a name
+              <input type="text" id="word" maxlength="30" value="HELLO" spellcheck="false">
+            </label>
+            <span class="count" id="brickCount">0 bricks</span>
+          </div>
+          <div class="names">
+            <label class="field p1" for="name1"><span id="name1Label">Player 1 name</span>
+              <input type="text" id="name1" maxlength="14" value="Player 1">
+            </label>
+            <label class="field p2" for="name2" id="name2Field">Player 2 name
+              <input type="text" id="name2" maxlength="14" value="Player 2">
+            </label>
+          </div>
+          <div class="opts">
+            <div class="seg" role="radiogroup" aria-label="Where to play">
+              <label><input type="radio" name="where" id="whLocal" value="local" checked><span>Same screen</span></label>
+              <label><input type="radio" name="where" id="whOnline" value="online"><span>Online</span></label>
+            </div>
+            <div class="seg" role="radiogroup" aria-label="Players" id="playersSeg">
+              <label><input type="radio" name="players" id="pl1" value="1"><span>1 player</span></label>
+              <label><input type="radio" name="players" id="pl2" value="2" checked><span>2 players</span></label>
+            </div>
+            <div class="seg" role="radiogroup" aria-label="Ball speed">
+              <label><input type="radio" name="pace" id="pcChill" value="chill"><span>Chill</span></label>
+              <label><input type="radio" name="pace" id="pcNormal" value="normal" checked><span>Normal</span></label>
+              <label><input type="radio" name="pace" id="pcFast" value="fast"><span>Fast</span></label>
+            </div>
+            <button class="go" type="submit" id="startBtn">Start</button>
+          </div>
+
+          <div class="online" id="onlineBox" hidden>
+            <p class="note" id="onlineOff" hidden>Online play couldn't connect from this window. Check the internet connection, then reload the page.</p>
+            <div id="onlineIdle">
+              <div class="online-row">
+                <button class="btn" type="button" id="hostBtn">Host a game</button>
+                <span class="or">or join with a code</span>
+                <input type="text" id="joinCode" maxlength="4" placeholder="CODE" spellcheck="false" aria-label="Room code">
+                <button class="btn ghost" type="button" id="joinBtn">Join</button>
+              </div>
+            </div>
+            <div class="games" id="openGames" hidden>
+              <span class="games-title">Open games right now</span>
+              <div class="games" id="gameList"></div>
+            </div>
+            <div id="onlineHosting" hidden>
+              <div class="code-box">
+                <span class="lbl">Room code</span>
+                <span class="code" id="roomCode">----</span>
+                <button class="btn ghost small" type="button" id="copyCodeBtn">Copy code</button>
+                <button class="btn ghost small" type="button" id="closeRoomBtn">Close room</button>
+              </div>
+              <div class="status" id="hostStatus"><span class="pulse"></span><span id="hostStatusText">Waiting for Player 2 to join. Send them the code.</span></div>
+            </div>
+            <p class="err" id="onlineErr" hidden></p>
+          </div>
+        </form>
+      </div>
+
+      <!-- Player 2 waiting in someone else's room -->
+      <div class="overlay flow" id="guestWait" hidden>
+        <div class="card">
+          <h2 id="gwTitle">Joined the room</h2>
+          <div class="status" id="gwStatus"><span class="pulse"></span><span id="gwText">Waiting for the host to start.</span></div>
+          <div class="row">
+            <button class="btn ghost" type="button" id="leaveBtn">Leave room</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="overlay mid flow" id="end" hidden>
+        <div class="card">
+          <h2 id="endTitle">Word crushed!</h2>
+          <p id="endSub"></p>
+          <div class="stats" id="endStats"></div>
+          <div class="row">
+            <p class="note" id="endNote" hidden>Waiting for the host to start the next round.</p>
+            <button class="btn ghost" type="button" id="endLeaveBtn" hidden>Leave room</button>
+            <button class="btn ghost" type="button" id="newWordBtn">New word</button>
+            <button class="btn" type="button" id="againBtn">Play again</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="overlay mid" id="paused" hidden>
+        <div class="card" style="width:auto; align-items:center; text-align:center">
+          <h2>Paused</h2>
+          <p id="pauseNote" hidden></p>
+          <button class="btn" type="button" id="resumeBtn">Resume</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="keys">
+      <span id="keys1"><b class="k1" id="kn1">Player 1</b> <kbd>A</kbd> <kbd>D</kbd> move, <kbd>W</kbd> launch</span>
+      <span id="keys2"><b class="k2" id="kn2">Player 2</b> <kbd>←</kbd> <kbd>→</kbd> move, <kbd>↑</kbd> launch</span>
+      <span id="keysOnline" hidden>Online: <kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd> move, <kbd>W</kbd> <kbd>↑</kbd> or <kbd>Space</kbd> launch</span>
+      <span><kbd>Space</kbd> launch all, <kbd>P</kbd> pause</span>
+      <span>Touch: drag a paddle, tap to launch</span>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const cvs = $('#game');
+  const ctx = cvs.getContext('2d');
+  const W = 960, H = 600, TOP = 14;
+  const css = getComputedStyle(document.documentElement);
+  const C = {
+    ink: css.getPropertyValue('--ink').trim() || '#15122a',
+    line: css.getPropertyValue('--line').trim() || '#36315f',
+    fg: css.getPropertyValue('--fg').trim() || '#f4efe4',
+    muted: css.getPropertyValue('--muted').trim() || '#a9a3c6',
+    p1: css.getPropertyValue('--p1').trim() || '#ff7a59',
+    p2: css.getPropertyValue('--p2').trim() || '#4cc9f0',
+    gold: css.getPropertyValue('--gold').trim() || '#ffd166',
+  };
+  const PCOL = [C.p1, C.p2, C.gold];
+  const PACE = { chill: 330, normal: 410, fast: 500 };   // ball speed, pixels per second
+  const PADDLE_W = 120, PADDLE_WIDE = 180, PADDLE_H = 14, PADDLE_Y = H - 42;
+  const MAX_HEARTS = 5;
+  const CAP_TYPES = ['multi', 'wide', 'slow'];
+  const MODES = ['setup', 'play', 'paused', 'won', 'lost'];
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const coarse = matchMedia('(pointer: coarse)').matches;
+
+  function fitCanvas() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    cvs.width = W * dpr; cvs.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  fitCanvas();
+  window.addEventListener('resize', fitCanvas);
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const hex = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  const rgb = (a, al = 1) => `rgba(${a[0]},${a[1]},${a[2]},${al})`;
+  const RGB = { p1: hex(C.p1), p2: hex(C.p2), gold: hex(C.gold), ink: hex(C.ink) };
+  const num = (v, d = 0) => (typeof v === 'number' && isFinite(v) ? v : d);
+  const cleanName = (v, d) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 14) : '') || d;
+
+  // ---------- turn a word into a grid of bricks ----------
+  const FONT = (s) => `900 ${s}px Rubik, "Black Han Sans", "Malgun Gothic", sans-serif`;
+  const AREA = { x: 40, y: 52, w: W - 80, h: 300 };
+
+  function wrapText(t) {
+    const words = t.split(/\s+/).filter(Boolean);
+    const lines = []; let cur = '';
+    for (const w of words) {
+      if (!cur) cur = w;
+      else if ((cur + ' ' + w).length <= 12) cur += ' ' + w;
+      else { lines.push(cur); cur = w; }
+    }
+    if (cur) lines.push(cur);
+    return lines.slice(0, 3);
+  }
+
+  const off = document.createElement('canvas');
+  const octx = off.getContext('2d', { willReadFrequently: true });
+
+  function rasterize(lines, size) {
+    octx.font = FONT(size);
+    const widths = lines.map((l) => octx.measureText(l).width);
+    const cw = Math.ceil(Math.max(...widths) + size), ch = Math.ceil(lines.length * size * 1.2 + size * 0.6);
+    off.width = cw; off.height = ch;
+    octx.font = FONT(size);
+    octx.fillStyle = '#fff'; octx.textAlign = 'center'; octx.textBaseline = 'alphabetic';
+    lines.forEach((l, i) => octx.fillText(l, cw / 2, size * 1.0 + i * size * 1.12 + size * 0.15));
+    const data = octx.getImageData(0, 0, cw, ch).data;
+    let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+      if (data[(y * cw + x) * 4 + 3] > 110) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    if (x1 < 0) return null;
+    return { data, cw, ch, bx: x0, by: y0, bw: x1 - x0 + 1, bh: y1 - y0 + 1 };
+  }
+
+  function brickColors(r, c, rows, cols) {
+    const t = cols > 1 ? c / (cols - 1) : 0.5;
+    let col = t < 0.5 ? mix(RGB.p1, RGB.gold, t * 2) : mix(RGB.gold, RGB.p2, (t - 0.5) * 2);
+    col = mix(col, RGB.ink, (r / Math.max(1, rows - 1)) * 0.18);
+    return { color: rgb(col), light: rgb(mix(col, [255, 255, 255], 0.45)) };
+  }
+
+  async function buildLayout(raw) {
+    const text = (raw || '').trim().slice(0, 30) || 'HELLO';
+    try {
+      await Promise.all([document.fonts.load(FONT(100), text), document.fonts.load('400 100px "Black Han Sans"', text)]);
+    } catch (e) { /* fall back to whatever font is available */ }
+    const lines = wrapText(text);
+    let m = rasterize(lines, 100);
+    if (!m) return { text, cells: [], cols: 0, rows: 0, cell: 12, x0: 0, y0: 0 };
+    const size = 100 * Math.min(AREA.w / m.bw, AREA.h / m.bh);
+    m = rasterize(lines, size);
+    const perLine = size * (lines.length > 1 ? 0.85 : 1);
+    const cell = Math.round(clamp(perLine / 8, 9, 18));
+    const cols = Math.max(1, Math.round(m.bw / cell)), rows = Math.max(1, Math.round(m.bh / cell));
+    const sw = m.bw / cols, sh = m.bh / rows;
+    const cells = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      let hit = 0;
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+        const sx = Math.floor(m.bx + (c + (i + 0.5) / 4) * sw), sy = Math.floor(m.by + (r + (j + 0.5) / 4) * sh);
+        if (m.data[(sy * m.cw + sx) * 4 + 3] > 110) hit++;
+      }
+      if (hit >= 7) cells.push(Object.assign({ r, c, power: Math.random() < 0.05 }, brickColors(r, c, rows, cols)));
+    }
+    const x0 = Math.round((W - cols * cell) / 2), y0 = Math.round(AREA.y + (AREA.h - rows * cell) / 2);
+    return { text, cells, cols, rows, cell, x0, y0 };
+  }
+
+  // ---------- settings and state ----------
+  const settings = { word: 'HELLO', names: ['Player 1', 'Player 2'], players: 2, pace: 'normal', where: 'local' };
+  let layout = null;
+  let S = null;
+
+  function makePaddle(i) {
+    const two = settings.players === 2;
+    const cx = two ? (i === 0 ? W * 0.32 : W * 0.68) : W / 2;
+    return { i, x: cx - PADDLE_W / 2, y: PADDLE_Y, w: PADDLE_W, h: PADDLE_H, target: null, wideUntil: 0, flash: 0 };
+  }
+  function stuckBall(owner) {
+    return { owner, hitter: owner, x: 0, y: 0, vx: 0, vy: 0, r: 7, stuck: true, stuckFor: 0, off: (Math.random() - 0.5) * 30, trail: [] };
+  }
+  function newState(mode) {
+    const L = layout;
+    const grid = new Array(L.cols * L.rows).fill(null);
+    const bricks = L.cells.map((cl) => {
+      const b = { x: L.x0 + cl.c * L.cell, y: L.y0 + cl.r * L.cell, r: cl.r, c: cl.c, color: cl.color, light: cl.light, power: cl.power, alive: true };
+      grid[cl.r * L.cols + cl.c] = b;
+      return b;
+    });
+    const paddles = [makePaddle(0)]; if (settings.players === 2) paddles.push(makePaddle(1));
+    return {
+      mode, bricks, grid, alive: bricks.length, total: bricks.length,
+      paddles, balls: paddles.map((p) => stuckBall(p.i)), caps: [], parts: [], texts: [],
+      hearts: MAX_HEARTS, score: 0, combo: 0, hits: 0, time: 0, slowUntil: 0, shake: 0,
+      stats: [0, 0], saves: [0, 0],
+    };
+  }
+
+  // ---------- online (room) state ----------
+  // role: 'local' (same screen), 'host' (runs the game, Player 1), 'guest' (Player 2 on another computer)
+  const NET = {
+    lobby: null, named: null, role: 'local', code: '', partnerPeer: null, partnerName: '',
+    seenL: 0, seenPz: 0, lastSend: 0, layFor: null, layEnc: null, layN: 0, events: [], evId: 0,
+    // guest side
+    myPeer: null, myName: '', amPlayer: false, myX: 0, myTarget: null, sentCx: null, launchCount: 0, pauseCount: 0,
+    hostPres: null, recvAt: 0, layK: null, seenEv: -1, gotSnap: false, seenHost: false, hostMissing: 0, joinedAt: 0,
+    hostGone: false, endShownFor: null, snapP2x: 0,
+  };
+
+  // ---------- sound ----------
+  let actx = null;
+  let muted = false;
+  try { muted = localStorage.getItem('wb-muted') === '1'; } catch (e) {}
+  let lastBrickSfx = 0;
+  function ensureAudio() {
+    if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { actx = null; } }
+    if (actx && actx.state === 'suspended') actx.resume();
+  }
+  function sfx(f, d = 0.08, type = 'square', vol = 0.04, slide = 0, delay = 0) {
+    if (muted || !actx) return;
+    const t = actx.currentTime + delay;
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, f * slide), t + d);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + d + 0.03);
+  }
+  const NOTES = [523, 587, 659, 784, 880, 1047, 1175, 1319, 1568, 1760];
+  function brickSound(combo) {
+    const now = performance.now();
+    if (now - lastBrickSfx > 35) { sfx(NOTES[clamp(combo - 1, 0, NOTES.length - 1)], 0.07, 'square', 0.03); lastBrickSfx = now; }
+  }
+  const sndPaddle = () => sfx(196, 0.06, 'triangle', 0.06);
+  const sndLost = () => sfx(220, 0.35, 'sawtooth', 0.04, 0.4);
+  const sndPower = () => { sfx(660, 0.08, 'triangle', 0.05); sfx(990, 0.1, 'triangle', 0.05, 0, 0.07); };
+  const sndWin = () => [523, 659, 784, 1047].forEach((f, i) => sfx(f, 0.16, 'triangle', 0.05, 0, i * 0.1));
+
+  // Host keeps a short list of things that happened, so Player 2's screen can show and sound them too.
+  function netEvent(...e) {
+    if (NET.role !== 'host') return;
+    NET.events.push([++NET.evId, ...e]);
+    if (NET.events.length > 12) NET.events.shift();
+  }
+
+  // ---------- which paddle is "mine" ----------
+  function myPaddles() {
+    if (NET.role === 'host') return [0];
+    if (NET.role === 'guest') return NET.amPlayer ? [1] : [];
+    return S ? S.paddles.map((p) => p.i) : [];
+  }
+
+  // ---------- input ----------
+  const keys = new Set();
+  const typing = () => document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.type === 'text';
+  const keyName = (e) => (e.key.length === 1 ? e.key.toLowerCase() : e.key);
+  window.addEventListener('keydown', (e) => {
+    if (typing()) return;
+    const k = keyName(e);
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(k) && S && S.mode !== 'setup') e.preventDefault();
+    keys.add(k);
+    if (!S) return;
+    if (k === 'p' || k === 'Escape') {
+      if (NET.role === 'guest') { if (S.mode === 'play' || S.mode === 'paused') guestPause(); }
+      else if (S.mode === 'play' || S.mode === 'paused') togglePause();
+      return;
+    }
+    if (S.mode !== 'play') return;
+    const isLaunch = k === 'w' || k === 'ArrowUp' || k === ' ';
+    if (NET.role === 'guest') { if (isLaunch) guestLaunch(); return; }
+    if (NET.role === 'host') { if (isLaunch) launch(0); return; }
+    if (k === 'w') launch(0);
+    if (k === 'ArrowUp') launch(settings.players === 1 ? 0 : 1);
+    if (k === ' ') { launch(0); launch(1); }
+  });
+  window.addEventListener('keyup', (e) => keys.delete(keyName(e)));
+  window.addEventListener('blur', () => {
+    keys.clear();
+    if (S && S.mode === 'play' && NET.role === 'local') togglePause();
+  });
+
+  const pointers = new Map();   // pointerId -> paddle index
+  function toField(e) {
+    const r = cvs.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+  }
+  function setTarget(i, x) {
+    if (NET.role === 'guest') NET.myTarget = x;
+    else if (S.paddles[i]) S.paddles[i].target = x;
+  }
+  cvs.addEventListener('pointerdown', (e) => {
+    if (!S || S.mode !== 'play') return;
+    const mine = myPaddles(); if (!mine.length) return;
+    const pt = toField(e);
+    let pick = mine[0], bd = Infinity;
+    for (const i of mine) { const p = S.paddles[i]; if (!p) continue; const d = Math.abs(p.x + p.w / 2 - pt.x); if (d < bd) { bd = d; pick = i; } }
+    pointers.set(e.pointerId, pick);
+    setTarget(pick, pt.x);
+    if (NET.role === 'guest') guestLaunch(); else launch(pick);
+    try { cvs.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  cvs.addEventListener('pointermove', (e) => {
+    if (!S || S.mode !== 'play') return;
+    const pt = toField(e);
+    if (pointers.has(e.pointerId)) { setTarget(pointers.get(e.pointerId), pt.x); return; }
+    const mine = myPaddles();
+    if (e.pointerType === 'mouse' && mine.length === 1) setTarget(mine[0], pt.x);
+  });
+  const release = (e) => { pointers.delete(e.pointerId); };
+  cvs.addEventListener('pointerup', release);
+  cvs.addEventListener('pointercancel', release);
+
+  // ---------- game actions (same screen and host) ----------
+  function speedNow() {
+    const ramp = Math.min(1.35, 1 + S.hits * 0.006);
+    return PACE[settings.pace] * ramp * (S.time < S.slowUntil ? 0.7 : 1);
+  }
+  function launch(i) {
+    if (!S || S.mode !== 'play' || NET.role === 'guest') return;
+    const p = S.paddles[i]; if (!p) return;
+    let any = false;
+    for (const b of S.balls) {
+      if (!b.stuck || b.owner !== i) continue;
+      const a = (Math.random() - 0.5) * 0.6 + (settings.players === 2 ? (i === 0 ? 0.15 : -0.15) : 0);
+      const sp = speedNow();
+      b.vx = Math.sin(a) * sp; b.vy = -Math.cos(a) * sp; b.stuck = false; any = true;
+    }
+    if (any) sfx(330, 0.08, 'triangle', 0.05, 1.6);
+  }
+  function fixAngle(b) {
+    const sp = Math.hypot(b.vx, b.vy) || 1;
+    const minVy = sp * 0.28;
+    if (Math.abs(b.vy) < minVy) {
+      b.vy = Math.sign(b.vy || -1) * minVy;
+      b.vx = Math.sign(b.vx || 1) * Math.sqrt(Math.max(0, sp * sp - minVy * minVy));
+    }
+  }
+  function burst(x, y, color, n) {
+    const count = reduceMotion ? Math.ceil(n / 2) : n;
+    for (let k = 0; k < count && S.parts.length < 500; k++) {
+      const a = Math.random() * Math.PI * 2, s = 60 + Math.random() * 180;
+      S.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60, life: 0.6 + Math.random() * 0.3, max: 0.9, color, s: 2 + Math.random() * 3 });
+    }
+  }
+  function floatText(x, y, text, ci) {
+    S.texts.push({ x, y, text, color: PCOL[ci] || C.gold, life: 1.1 });
+    netEvent('f', Math.round(x), Math.round(y), text, ci);
+  }
+
+  function breakBrick(br, ball) {
+    br.alive = false; S.alive--; S.combo++;
+    S.score += 10 + 5 * Math.min(S.combo - 1, 10);
+    S.stats[ball.hitter]++;
+    const L = layout;
+    burst(br.x + L.cell / 2, br.y + L.cell / 2, br.color, 7);
+    brickSound(S.combo);
+    if (br.power) S.caps.push({ x: br.x + L.cell / 2, y: br.y + L.cell / 2, type: CAP_TYPES[Math.floor(Math.random() * CAP_TYPES.length)] });
+  }
+
+  function applyPower(type, p) {
+    if (type === 'multi') {
+      const src = S.balls.find((b) => !b.stuck && b.owner === p.i) || S.balls.find((b) => !b.stuck);
+      const sp = speedNow();
+      for (const da of [-0.4, 0.4]) {
+        if (S.balls.length >= 12) break;
+        const b = stuckBall(p.i);
+        b.stuck = false;
+        if (src) { const a = Math.atan2(src.vx, -src.vy) + da; b.x = src.x; b.y = src.y; b.vx = Math.sin(a) * sp; b.vy = -Math.cos(a) * sp; }
+        else { b.x = p.x + p.w / 2; b.y = p.y - 10; b.vx = Math.sin(da) * sp; b.vy = -Math.cos(da) * sp; }
+        S.balls.push(b);
+      }
+      floatText(p.x + p.w / 2, p.y - 24, '+2 balls', p.i);
+    } else if (type === 'wide') {
+      p.wideUntil = S.time + 12;
+      floatText(p.x + p.w / 2, p.y - 24, 'Wide paddle', p.i);
+    } else {
+      S.slowUntil = S.time + 8;
+      floatText(p.x + p.w / 2, p.y - 24, 'Slow balls', p.i);
+    }
+    sndPower(); netEvent('pw');
+  }
+
+  function stepBall(b, h) {
+    const L = layout;
+    b.x += b.vx * h; b.y += b.vy * h;
+    if (b.x < b.r) { b.x = b.r; b.vx = Math.abs(b.vx); }
+    if (b.x > W - b.r) { b.x = W - b.r; b.vx = -Math.abs(b.vx); }
+    if (b.y < TOP + b.r) { b.y = TOP + b.r; b.vy = Math.abs(b.vy); }
+
+    if (b.vy > 0) {
+      for (const p of S.paddles) {
+        if (b.y + b.r >= p.y && b.y <= p.y + p.h && b.x >= p.x - b.r && b.x <= p.x + p.w + b.r) {
+          const rel = clamp((b.x - (p.x + p.w / 2)) / (p.w / 2 + b.r), -1, 1);
+          const a = rel * 1.05;
+          const sp = Math.hypot(b.vx, b.vy);
+          b.vx = Math.sin(a) * sp; b.vy = -Math.cos(a) * sp; b.y = p.y - b.r;
+          if (p.i !== b.owner) S.saves[p.i]++;
+          b.hitter = p.i; S.combo = 0; S.hits++; p.flash = 1;
+          sndPaddle(); netEvent('h', p.i);
+          break;
+        }
+      }
+    }
+
+    if (!L.cols) return;
+    if (b.x + b.r < L.x0 || b.x - b.r > L.x0 + L.cols * L.cell || b.y + b.r < L.y0 || b.y - b.r > L.y0 + L.rows * L.cell) return;
+    const c0 = clamp(Math.floor((b.x - b.r - L.x0) / L.cell), 0, L.cols - 1);
+    const c1 = clamp(Math.floor((b.x + b.r - L.x0) / L.cell), 0, L.cols - 1);
+    const r0 = clamp(Math.floor((b.y - b.r - L.y0) / L.cell), 0, L.rows - 1);
+    const r1 = clamp(Math.floor((b.y + b.r - L.y0) / L.cell), 0, L.rows - 1);
+    let best = null, bd = Infinity, bdx = 0, bdy = 0, bcx = 0, bcy = 0;
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+      const br = S.grid[r * L.cols + c];
+      if (!br || !br.alive) continue;
+      const cx = clamp(b.x, br.x, br.x + L.cell), cy = clamp(b.y, br.y, br.y + L.cell);
+      const dx = b.x - cx, dy = b.y - cy, d = dx * dx + dy * dy;
+      if (d < b.r * b.r && d < bd) { best = br; bd = d; bdx = dx; bdy = dy; bcx = cx; bcy = cy; }
+    }
+    if (!best) return;
+    breakBrick(best, b);
+    if (bdx === 0 && bdy === 0) { b.vy = -b.vy; }
+    else if (Math.abs(bdx) > Math.abs(bdy)) { b.vx = Math.sign(bdx) * Math.abs(b.vx); b.x = bcx + Math.sign(bdx) * b.r; }
+    else { b.vy = Math.sign(bdy) * Math.abs(b.vy); b.y = bcy + Math.sign(bdy) * b.r; }
+    fixAngle(b);
+  }
+
+  // Paddles only stay inside the field. They don't push each other, so players can slide past freely.
+  function resolvePaddles() {
+    for (const p of S.paddles) p.x = clamp(p.x, 0, W - p.w);
+  }
+
+  function update(dt) {
+    S.time += dt;
+    const ctl = [['a', 'd'], ['ArrowLeft', 'ArrowRight']];
+    for (const p of S.paddles) {
+      const remote = NET.role === 'host' && p.i === 1;
+      if (!remote) {
+        let dir = (keys.has(ctl[p.i][1]) ? 1 : 0) - (keys.has(ctl[p.i][0]) ? 1 : 0);
+        const solo = settings.players === 1 || NET.role === 'host';
+        if (solo && p.i === 0 && !dir) dir = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
+        if (solo && p.i === 0 && settings.players === 1 && keys.has('ArrowUp')) launch(0);
+        if (dir) { p.x += dir * 760 * dt; p.target = null; }
+        else if (p.target != null) p.x += (p.target - p.w / 2 - p.x) * Math.min(1, dt * 18);
+      }
+      const tw = S.time < p.wideUntil ? PADDLE_WIDE : PADDLE_W;
+      const dw = (tw - p.w) * Math.min(1, dt * 10);
+      p.w += dw; p.x -= dw / 2;
+      p.flash = Math.max(0, p.flash - dt * 4);
+    }
+    resolvePaddles();
+
+    const sp = speedNow();
+    const lost = new Set();
+    for (const b of S.balls) {
+      if (b.stuck) {
+        const p = S.paddles[b.owner];
+        b.x = p.x + p.w / 2 + b.off; b.y = p.y - b.r - 1;
+        b.stuckFor += dt;
+        if (b.stuckFor > 6) launch(b.owner);
+        continue;
+      }
+      const cur = Math.hypot(b.vx, b.vy) || 1;
+      b.vx *= sp / cur; b.vy *= sp / cur;
+      const steps = Math.ceil(sp * dt / 4);
+      for (let k = 0; k < steps; k++) stepBall(b, dt / steps);
+      b.trail.push(b.x, b.y); if (b.trail.length > 12) b.trail.splice(0, 2);
+      if (b.y - b.r > H) { b.dead = true; lost.add(b.owner); }
+    }
+    if (lost.size) {
+      S.balls = S.balls.filter((b) => !b.dead);
+      for (const owner of lost) {
+        if (S.balls.some((b) => b.owner === owner)) continue;
+        S.hearts--; S.combo = 0;
+        if (!reduceMotion) S.shake = 0.35;
+        sndLost(); netEvent('l', owner);
+        const p = S.paddles[owner];
+        floatText(p.x + p.w / 2, p.y - 24, 'Ball lost', owner);
+        if (S.hearts <= 0) { S.hearts = 0; finish(false); return; }
+        S.balls.push(stuckBall(owner));
+      }
+    }
+
+    for (const cp of S.caps) {
+      cp.y += 170 * dt;
+      for (const p of S.paddles) {
+        if (cp.y + 9 >= p.y && cp.y - 9 <= p.y + p.h && cp.x >= p.x - 12 && cp.x <= p.x + p.w + 12) { cp.done = true; applyPower(cp.type, p); break; }
+      }
+      if (cp.y > H + 20) cp.done = true;
+    }
+    S.caps = S.caps.filter((c) => !c.done);
+
+    S.shake = Math.max(0, S.shake - dt);
+    if (S.alive <= 0) finish(true);
+  }
+
+  function updateEffects(dt) {
+    if (!S) return;
+    for (const pt of S.parts) { pt.life -= dt; pt.vy += 420 * dt; pt.x += pt.vx * dt; pt.y += pt.vy * dt; }
+    S.parts = S.parts.filter((p) => p.life > 0);
+    for (const t of S.texts) { t.life -= dt; t.y -= 30 * dt; }
+    S.texts = S.texts.filter((t) => t.life > 0);
+  }
+
+  // ---------- drawing ----------
+  const bg = document.createElement('canvas');
+  (function paintBackground() {
+    bg.width = W; bg.height = H;
+    const g = bg.getContext('2d');
+    g.fillStyle = C.ink; g.fillRect(0, 0, W, H);
+    g.fillStyle = rgb(hex(C.line), 0.55);
+    for (let y = 24; y < H; y += 24) for (let x = 24; x < W; x += 24) g.fillRect(x, y, 1.5, 1.5);
+    const grd = g.createLinearGradient(0, PADDLE_Y - 60, 0, H);
+    grd.addColorStop(0, 'rgba(255,255,255,0)'); grd.addColorStop(1, 'rgba(255,209,102,0.07)');
+    g.fillStyle = grd; g.fillRect(0, PADDLE_Y - 60, W, H);
+  })();
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+
+  function draw() {
+    ctx.save();
+    if (S && S.shake > 0) ctx.translate((Math.random() - 0.5) * 10 * S.shake, (Math.random() - 0.5) * 10 * S.shake);
+    ctx.drawImage(bg, 0, 0, W, H);
+    if (!S || !layout) { ctx.restore(); return; }
+    const cs = layout.cell;
+
+    for (const b of S.bricks) {
+      if (!b.alive) { ctx.fillStyle = 'rgba(244,239,228,0.05)'; ctx.fillRect(b.x + 1, b.y + 1, cs - 2, cs - 2); continue; }
+      ctx.fillStyle = b.color; ctx.fillRect(b.x + 1, b.y + 1, cs - 2, cs - 2);
+      ctx.fillStyle = b.light; ctx.fillRect(b.x + 1, b.y + 1, cs - 2, 2);
+      if (b.power) { ctx.fillStyle = C.fg; ctx.beginPath(); ctx.arc(b.x + cs / 2, b.y + cs / 2, Math.max(2, cs * 0.18), 0, Math.PI * 2); ctx.fill(); }
+    }
+
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const cp of S.caps) {
+      roundRect(cp.x - 16, cp.y - 8, 32, 16, 8);
+      ctx.fillStyle = C.gold; ctx.fill();
+      ctx.fillStyle = C.ink; ctx.font = '700 11px Rubik, sans-serif';
+      ctx.fillText(cp.type === 'multi' ? '+2' : cp.type === 'wide' ? '<->' : 'SLOW', cp.x, cp.y + 1);
+    }
+
+    for (const p of S.paddles) {
+      const col = PCOL[p.i];
+      ctx.fillStyle = rgb(hex(col), 0.18); roundRect(p.x - 4, p.y - 4, p.w + 8, p.h + 8, 11); ctx.fill();
+      ctx.fillStyle = col; roundRect(p.x, p.y, p.w, p.h, 7); ctx.fill();
+      if (p.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${p.flash * 0.6})`; roundRect(p.x, p.y, p.w, p.h, 7); ctx.fill(); }
+      ctx.fillStyle = rgb(hex(col), 0.85); ctx.font = '700 12px Rubik, "Black Han Sans", sans-serif';
+      const you = NET.role !== 'local' && myPaddles().includes(p.i) ? ' (you)' : '';
+      ctx.fillText(settings.names[p.i] + you, p.x + p.w / 2, p.y + p.h + 14);
+    }
+
+    for (const b of S.balls) {
+      const col = PCOL[b.owner];
+      for (let k = 0; k < b.trail.length; k += 2) {
+        ctx.fillStyle = rgb(hex(col), (k / b.trail.length) * 0.35); ctx.beginPath(); ctx.arc(b.trail[k], b.trail[k + 1], b.r * 0.8, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = rgb(hex(col), 0.25); ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = C.fg; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(b.x, b.y, b.r - 2.5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    for (const pt of S.parts) { ctx.globalAlpha = clamp(pt.life / pt.max, 0, 1); ctx.fillStyle = pt.color; ctx.fillRect(pt.x, pt.y, pt.s, pt.s); }
+    ctx.globalAlpha = 1;
+    ctx.font = '700 15px Rubik, sans-serif';
+    for (const t of S.texts) { ctx.globalAlpha = clamp(t.life, 0, 1); ctx.fillStyle = t.color; ctx.fillText(t.text, t.x, t.y); }
+    ctx.globalAlpha = 1;
+
+    if (S.mode === 'play') {
+      ctx.font = '500 13px Rubik, sans-serif'; ctx.fillStyle = C.muted;
+      const mine = myPaddles();
+      for (const p of S.paddles) {
+        if (!mine.includes(p.i) || !S.balls.some((b) => b.stuck && b.owner === p.i)) continue;
+        let hint;
+        if (coarse) hint = 'Tap to launch';
+        else if (NET.role !== 'local') hint = 'W, ↑ or Space to launch';
+        else if (settings.players === 1) hint = 'W, ↑ or click to launch';
+        else hint = p.i === 0 ? 'W to launch' : '↑ to launch';
+        ctx.fillText(hint, p.x + p.w / 2, p.y - 30);
+      }
+      if (NET.role === 'guest' && !NET.amPlayer) {
+        ctx.fillStyle = C.gold; ctx.fillText('Watching: this game already has two players', W / 2, H - 110);
+      }
+    }
+    if (S.mode === 'play' && S.time < S.slowUntil) {
+      ctx.textAlign = 'right'; ctx.fillStyle = C.gold; ctx.font = '700 12px Rubik, sans-serif';
+      ctx.fillText('SLOW ' + Math.ceil(S.slowUntil - S.time) + 's', W - 14, TOP + 12);
+      ctx.textAlign = 'center';
+    }
+    ctx.restore();
+  }
+
+  // ---------- HUD ----------
+  const hud = { n1: $('#n1'), n2: $('#n2'), s1: $('#s1'), s2: $('#s2'), hearts: $('#hearts'), score: $('#score'), left: $('#left') };
+  let hudCache = '';
+  function updateHud() {
+    if (!S) return;
+    const key = [S.hearts, S.score, S.alive, S.stats[0], S.stats[1], settings.names.join('|'), settings.players].join(',');
+    if (key === hudCache) return;
+    hudCache = key;
+    hud.n1.textContent = settings.names[0]; hud.n2.textContent = settings.names[1];
+    hud.s1.textContent = S.stats[0] + ' bricks'; hud.s2.textContent = S.stats[1] + ' bricks';
+    hud.hearts.textContent = '♥'.repeat(S.hearts);
+    const offH = document.createElement('span'); offH.className = 'off'; offH.textContent = '♥'.repeat(MAX_HEARTS - S.hearts);
+    hud.hearts.appendChild(offH);
+    hud.hearts.setAttribute('aria-label', S.hearts + ' of ' + MAX_HEARTS + ' hearts');
+    hud.score.textContent = S.score.toLocaleString();
+    hud.left.textContent = S.alive + ' left';
+    $('#chip2').style.visibility = settings.players === 2 ? 'visible' : 'hidden';
+  }
+
+  // ---------- screens ----------
+  const setupEl = $('#setup'), endEl = $('#end'), pausedEl = $('#paused'), guestWaitEl = $('#guestWait');
+  function showOverlays() {
+    const guest = NET.role === 'guest';
+    const waiting = guest && (NET.hostGone || !NET.gotSnap || S.mode === 'setup');
+    setupEl.hidden = guest || S.mode !== 'setup';
+    guestWaitEl.hidden = !waiting;
+    endEl.hidden = waiting || !(S.mode === 'won' || S.mode === 'lost');
+    pausedEl.hidden = waiting || S.mode !== 'paused';
+    $('#againBtn').hidden = guest; $('#newWordBtn').hidden = guest;
+    $('#endNote').hidden = !guest; $('#endLeaveBtn').hidden = !guest;
+    $('#pauseBtn').textContent = S.mode === 'paused' ? 'Resume' : 'Pause';
+    $('#pauseBtn').disabled = waiting || !(S.mode === 'play' || S.mode === 'paused');
+    const pill = $('#netPill');
+    pill.hidden = NET.role === 'local';
+    if (NET.role === 'host') pill.textContent = 'Online · room ' + NET.code + (NET.partnerPeer ? ' · 2 players' : ' · waiting');
+    if (NET.role === 'guest') pill.textContent = 'Online · room ' + NET.code;
+    const online = settings.where === 'online' || NET.role !== 'local';
+    $('#keys1').hidden = online; $('#keys2').hidden = online || settings.players === 1; $('#keysOnline').hidden = !online;
+  }
+  function setPauseNote(text) { const n = $('#pauseNote'); n.textContent = text || ''; n.hidden = !text; }
+  function togglePause() {
+    if (S.mode === 'play') S.mode = 'paused';
+    else if (S.mode === 'paused') { S.mode = 'play'; setPauseNote(''); }
+    showOverlays();
+  }
+  function fmtTime(s) { const m = Math.floor(s / 60), r = Math.floor(s % 60); return m + ':' + String(r).padStart(2, '0'); }
+
+  function renderEnd(d) {
+    $('#endTitle').textContent = d.won ? 'Word crushed!' : 'Out of hearts';
+    $('#endSub').textContent = d.won
+      ? `You broke every brick of “${d.text}” in ${fmtTime(d.time)}.`
+      : `“${d.text}” still has ${d.alive} of ${d.total} bricks standing.`;
+    const items = [['Team score', d.score.toLocaleString()], ['Time', fmtTime(d.time)], [d.names[0] + ' bricks', d.stats[0]]];
+    if (d.players === 2) {
+      items.push([d.names[1] + ' bricks', d.stats[1]]);
+      items.push(['Saves (partner’s ball)', d.saves[0] + d.saves[1]]);
+    }
+    const box = $('#endStats'); box.textContent = '';
+    for (const [k, v] of items) {
+      const el = document.createElement('div'); el.className = 'stat';
+      const b = document.createElement('b'); b.textContent = String(v);
+      const s = document.createElement('small'); s.textContent = k;
+      el.append(b, s); box.appendChild(el);
+    }
+  }
+
+  function finish(won) {
+    S.mode = won ? 'won' : 'lost';
+    if (won) { sndWin(); netEvent('w'); }
+    renderEnd({ won, text: layout.text, time: S.time, alive: S.alive, total: S.total, score: S.score, stats: S.stats, saves: S.saves, names: settings.names, players: settings.players });
+    showOverlays(); updateHud();
+  }
+
+  // ---------- start screen ----------
+  function readForm() {
+    settings.word = $('#word').value.trim() || 'HELLO';
+    settings.where = $('#whOnline').checked ? 'online' : 'local';
+    settings.players = settings.where === 'online' ? 2 : ($('#pl1').checked ? 1 : 2);
+    settings.pace = $('#pcChill').checked ? 'chill' : $('#pcFast').checked ? 'fast' : 'normal';
+    const n1 = cleanName($('#name1').value, 'Player 1');
+    const n2 = settings.where === 'online' ? (NET.partnerName || 'Player 2') : cleanName($('#name2').value, 'Player 2');
+    settings.names = [n1, n2];
+    $('#kn1').textContent = settings.names[0]; $('#kn2').textContent = settings.names[1];
+    const online = settings.where === 'online';
+    $('#name2Field').hidden = online || settings.players === 1;
+    $('#name1Label').textContent = online ? 'Your name' : 'Player 1 name';
+    $('#playersSeg').hidden = online;
+    $('#onlineBox').hidden = !online;
+    const hosting = NET.role === 'host';
+    $('#onlineIdle').hidden = !NET.lobby || hosting;
+    $('#onlineOff').hidden = !!NET.lobby;
+    $('#onlineHosting').hidden = !hosting;
+    $('#startBtn').hidden = online && !hosting;
+    $('#startBtn').disabled = hosting && !NET.partnerPeer;
+    renderGameList();
+  }
+
+  let previewToken = 0;
+  async function preview() {
+    readForm();
+    const token = ++previewToken;
+    const L = await buildLayout(settings.word);
+    if (token !== previewToken || NET.role === 'guest') return;
+    layout = L;
+    S = newState('setup');
+    $('#brickCount').textContent = L.cells.length ? L.cells.length + ' bricks' : 'No bricks, try letters';
+    if (NET.role === 'host') hostLobbyPresence();
+    hudCache = ''; updateHud(); showOverlays();
+  }
+
+  let debounce = 0;
+  $('#setupForm').addEventListener('input', (e) => {
+    if (e.target.id === 'joinCode') { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); return; }
+    clearTimeout(debounce); debounce = setTimeout(preview, 200);
+  });
+  $('#setupForm').addEventListener('change', (e) => {
+    if (e.target.id === 'joinCode') return;
+    if (e.target.name === 'where' && !$('#whOnline').checked && NET.role === 'host') closeRoom();
+    clearTimeout(debounce); preview();
+  });
+  $('#setupForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (document.activeElement && document.activeElement.id === 'joinCode') { $('#joinBtn').click(); return; }
+    ensureAudio();
+    clearTimeout(debounce);
+    await preview();
+    if (!layout.cells.length) return;
+    if (settings.where === 'online' && !(NET.role === 'host' && NET.partnerPeer)) return;
+    start();
+  });
+  function start() {
+    S = newState('play');
+    NET.lastSend = 0;
+    if (NET.role === 'host') hostLobbyPresence();
+    if (document.activeElement) document.activeElement.blur();
+    setPauseNote(''); hudCache = ''; updateHud(); showOverlays();
+  }
+  $('#againBtn').addEventListener('click', () => { ensureAudio(); start(); });
+  $('#newWordBtn').addEventListener('click', () => {
+    S = newState('setup'); hudCache = ''; updateHud();
+    if (NET.role === 'host') hostLobbyPresence();
+    readForm(); showOverlays(); $('#word').focus(); $('#word').select();
+  });
+  $('#pauseBtn').addEventListener('click', () => {
+    if (NET.role === 'guest') guestPause(); else togglePause();
+    $('#pauseBtn').blur();
+  });
+  $('#resumeBtn').addEventListener('click', () => { if (NET.role === 'guest') guestPause(); else togglePause(); });
+  function paintSound() { $('#soundBtn').textContent = muted ? 'Sound off' : 'Sound on'; }
+  $('#soundBtn').addEventListener('click', () => {
+    muted = !muted; ensureAudio(); paintSound();
+    try { localStorage.setItem('wb-muted', muted ? '1' : '0'); } catch (e) {}
+    $('#soundBtn').blur();
+  });
+  paintSound();
+
+  // ---------- online: shared helpers ----------
+  function bitsToB64(bits) {
+    const bytes = new Uint8Array(Math.ceil(bits.length / 8));
+    for (let i = 0; i < bits.length; i++) if (bits[i]) bytes[i >> 3] |= 1 << (i & 7);
+    let s = ''; for (const b of bytes) s += String.fromCharCode(b);
+    return btoa(s);
+  }
+  function b64ToBits(b64, n) {
+    let s = '';
+    try { s = atob(typeof b64 === 'string' ? b64 : ''); } catch (e) { s = ''; }
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) out[i] = ((s.charCodeAt(i >> 3) || 0) >> (i & 7)) & 1;
+    return out;
+  }
+  function encodeLayout(L) {
+    const filled = new Array(L.cols * L.rows).fill(0);
+    const power = [];
+    L.cells.forEach((cl, i) => { filled[cl.r * L.cols + cl.c] = 1; if (cl.power) power.push(i); });
+    return { t: L.text, cols: L.cols, rows: L.rows, cell: L.cell, x0: L.x0, y0: L.y0, m: bitsToB64(filled), pw: power };
+  }
+  function decodeLayout(e) {
+    const cols = clamp(Math.floor(num(e.cols)), 0, 200), rows = clamp(Math.floor(num(e.rows)), 0, 80);
+    const cell = clamp(num(e.cell, 12), 4, 40);
+    const filled = b64ToBits(e.m, cols * rows);
+    const cells = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      if (filled[r * cols + c]) cells.push(Object.assign({ r, c, power: false }, brickColors(r, c, rows, cols)));
+    }
+    if (Array.isArray(e.pw)) for (const i of e.pw) if (cells[i]) cells[i].power = true;
+    const text = typeof e.t === 'string' ? e.t.slice(0, 30) : '';
+    return { text, cells, cols, rows, cell, x0: num(e.x0), y0: num(e.y0) };
+  }
+
+  // A tiny stand-in for the platform room, used only when the page runs from this computer
+  // (localhost), so two browser tabs can test online play. On claude.ai the real room is used.
+  function localTestRoom() {
+    const me = Math.random().toString(36).slice(2, 12);
+    const made = new Map();
+    function make(name) {
+      const ch = new BroadcastChannel('wb-test-' + name);
+      const peers = new Map();
+      let mine = Object.freeze({}), snap = Object.freeze([]), listeners = [];
+      const rebuild = () => {
+        snap = Object.freeze([...peers.entries()].map(([peer, v]) => Object.freeze({ peer, by: null, isMe: peer === me, sameTab: peer === me, kind: 'viewer', guest: false, presence: v.p, updatedAt: v.t })));
+        listeners.forEach((f) => f({ peers: snap, joined: [], left: [], updated: [] }));
+      };
+      peers.set(me, { p: mine, t: Date.now() }); rebuild();
+      ch.onmessage = (ev) => {
+        const d = ev.data;
+        if (d.t === 'p') { peers.set(d.peer, { p: Object.freeze(d.p), t: Date.now() }); rebuild(); }
+        else if (d.t === 'bye') { peers.delete(d.peer); rebuild(); }
+        else if (d.t === 'hello') ch.postMessage({ t: 'p', peer: me, p: mine });
+      };
+      ch.postMessage({ t: 'hello' });
+      window.addEventListener('pagehide', () => ch.postMessage({ t: 'bye', peer: me }));
+      const room = {
+        name,
+        presence(patch) {
+          const next = Object.assign({}, mine);
+          for (const k of Object.keys(patch)) { if (patch[k] === null) delete next[k]; else next[k] = patch[k]; }
+          mine = Object.freeze(next); peers.set(me, { p: mine, t: Date.now() });
+          ch.postMessage({ t: 'p', peer: me, p: mine }); rebuild();
+          return Promise.resolve();
+        },
+        peers: () => snap,
+        onPeers(f) { listeners.push(f); setTimeout(() => f({ peers: snap, joined: snap, left: [], updated: [] }), 0); return () => { listeners = listeners.filter((x) => x !== f); }; },
+        connected: () => true,
+        onConnection(f) { setTimeout(() => f(true), 0); return () => {}; },
+        on() { return () => {}; }, emit() { return Promise.resolve(); },
+        leave() { ch.postMessage({ t: 'bye', peer: me }); ch.close(); made.delete(name); return Promise.resolve(); },
+      };
+      return room;
+    }
+    const lobby = make('lobby');
+    lobby.join = async (n) => { if (!made.has(n)) made.set(n, make(n)); return made.get(n); };
+    return lobby;
+  }
+
+  // Outside claude.ai (for example on GitHub Pages) the two browsers link up directly through
+  // PeerJS, a free public connection service. The host opens a "hub" named after the room code;
+  // Player 2 connects to it. It looks to the game exactly like the claude.ai room.
+  function loadPeerJs() {
+    if (window.Peer) return Promise.resolve(true);
+    return new Promise((res) => {
+      const s = document.createElement('script');
+      s.src = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+      s.onload = () => res(!!window.Peer);
+      s.onerror = () => res(false);
+      setTimeout(() => res(!!window.Peer), 8000);
+      document.head.appendChild(s);
+    });
+  }
+  function peerJoin(name, hub) {
+    const hubId = 'wordbreaker-v1-' + name;
+    const pres = new Map(), conns = new Map();
+    let mine = Object.freeze({}), myId = null, listeners = [], failCbs = [], snap = Object.freeze([]), closed = false;
+    const rebuild = () => {
+      snap = Object.freeze([...pres.entries()].map(([peer, v]) => Object.freeze({ peer, by: null, isMe: peer === myId, sameTab: peer === myId, kind: 'viewer', guest: false, presence: v.p, updatedAt: v.t })));
+      listeners.forEach((f) => { try { f({ peers: snap, joined: [], left: [], updated: [] }); } catch (e) {} });
+    };
+    const send = (c) => { try { if (c.open) c.send({ t: 'p', p: mine }); } catch (e) {} };
+    const drop = (id) => { conns.delete(id); if (pres.delete(id)) rebuild(); };
+    const wire = (c) => {
+      c.on('open', () => { conns.set(c.peer, c); send(c); });
+      c.on('data', (d) => {
+        if (!d || d.t !== 'p' || !d.p || typeof d.p !== 'object') return;
+        pres.set(c.peer, { p: Object.freeze(d.p), t: Date.now() }); rebuild();
+      });
+      c.on('close', () => drop(c.peer));
+      c.on('error', () => drop(c.peer));
+    };
+    return new Promise((resolve, reject) => {
+      let peer;
+      try { peer = hub ? new window.Peer(hubId, { debug: 0 }) : new window.Peer({ debug: 0 }); } catch (e) { reject(e); return; }
+      let ready = false, timer = 0;
+      const room = {
+        name,
+        presence(patch) {
+          const next = Object.assign({}, mine);
+          for (const k of Object.keys(patch)) { if (patch[k] === null) delete next[k]; else next[k] = patch[k]; }
+          mine = Object.freeze(next);
+          if (myId) { pres.set(myId, { p: mine, t: Date.now() }); rebuild(); }
+          conns.forEach(send);
+          return Promise.resolve();
+        },
+        peers: () => snap,
+        onPeers(f, onFail) {
+          listeners.push(f); if (onFail) failCbs.push(onFail);
+          setTimeout(() => f({ peers: snap, joined: snap, left: [], updated: [] }), 0);
+          return () => { listeners = listeners.filter((x) => x !== f); };
+        },
+        connected: () => ready && !closed,
+        on() { return () => {}; }, emit() { return Promise.resolve(); },
+        leave() {
+          if (closed) return Promise.resolve();
+          closed = true; clearInterval(timer);
+          conns.forEach((c) => { try { c.close(); } catch (e) {} });
+          try { peer.destroy(); } catch (e) {}
+          return Promise.resolve();
+        },
+      };
+      peer.on('open', (id) => {
+        myId = id; ready = true;
+        pres.set(id, { p: mine, t: Date.now() }); rebuild();
+        if (!hub) wire(peer.connect(hubId, { serialization: 'json', reliable: true }));
+        // keep the link warm, and forget anyone silent for 8 s (closed laptop, lost Wi-Fi)
+        timer = setInterval(() => {
+          conns.forEach(send);
+          const now = Date.now();
+          for (const [pid, v] of pres) if (pid !== myId && now - v.t > 8000) { try { conns.get(pid) && conns.get(pid).close(); } catch (e) {} drop(pid); }
+        }, 1000);
+        resolve(room);
+      });
+      peer.on('connection', (c) => { if (hub) wire(c); else { try { c.close(); } catch (e) {} } });
+      peer.on('error', (e) => {
+        if (!ready) { try { peer.destroy(); } catch (x) {} reject(e); }
+        // after opening: "no such code" and server hiccups are handled by the game's own timeouts
+      });
+      peer.on('disconnected', () => { if (!closed) { try { peer.reconnect(); } catch (e) {} } });
+      window.addEventListener('pagehide', () => room.leave());
+      setTimeout(() => { if (!ready) { try { peer.destroy(); } catch (x) {} reject(new Error('timeout')); } }, 10000);
+    });
+  }
+  async function peerLobby() {
+    if (!(await loadPeerJs())) return null;
+    return {
+      p2p: true,
+      peers: () => [], onPeers() { return () => {}; }, presence: () => Promise.resolve(), connected: () => true,
+      join: (name, opts) => peerJoin(name, !!(opts && opts.hub)),
+    };
+  }
+
+  async function initRoom() {
+    let r = null;
+    try { if (window.claude && typeof window.claude.use === 'function') r = await window.claude.use('room'); } catch (e) { r = null; }
+    if (!r) { try { r = await peerLobby(); } catch (e) { r = null; } }
+    const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    if (!r && local && 'BroadcastChannel' in window) r = localTestRoom();
+    if (!r) { readForm(); return; }
+    NET.lobby = r;
+    r.onPeers(() => renderGameList(), () => { NET.lobby = null; readForm(); });
+    readForm();
+  }
+
+  // Lobby: list games other people are hosting right now.
+  function renderGameList() {
+    const box = $('#gameList'), wrap = $('#openGames');
+    if (!NET.lobby || settings.where !== 'online' || NET.role !== 'local') { wrap.hidden = true; return; }
+    const games = [];
+    for (const p of NET.lobby.peers()) {
+      if (p.sameTab) continue;
+      const g = p.presence && p.presence.wb;
+      if (!g || g.open !== true || typeof g.code !== 'string' || !/^[A-Z]{4}$/.test(g.code)) continue;
+      games.push({ code: g.code, name: cleanName(g.name, 'Someone'), word: typeof g.word === 'string' ? g.word.slice(0, 30) : '' });
+    }
+    const key = JSON.stringify(games);
+    wrap.hidden = !games.length;
+    if (box.dataset.key === key) return;
+    box.dataset.key = key; box.textContent = '';
+    for (const g of games.slice(0, 6)) {
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'game-row';
+      const w = document.createElement('span'); w.className = 'gw'; w.textContent = `${g.name}'s game · “${g.word}”`;
+      const c = document.createElement('span'); c.className = 'gc'; c.textContent = g.code;
+      const j = document.createElement('span'); j.textContent = 'Join';
+      btn.append(w, c, j);
+      btn.addEventListener('click', () => joinGame(g.code));
+      box.appendChild(btn);
+    }
+  }
+  function showOnlineError(text) { const e = $('#onlineErr'); e.textContent = text || ''; e.hidden = !text; }
+
+  // ---------- online: hosting ----------
+  const CODE_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+  function hostLobbyPresence() {
+    if (NET.role !== 'host' || !NET.lobby) return;
+    NET.lobby.presence({ wb: { code: NET.code, name: settings.names[0], word: settings.word.slice(0, 30), open: !NET.partnerPeer } }).catch(() => {});
+  }
+  async function hostGame() {
+    if (!NET.lobby || NET.role !== 'local') return;
+    showOnlineError('');
+    ensureAudio();
+    $('#hostBtn').disabled = true;
+    $('#hostBtn').textContent = 'Opening…';
+    let code = '', room = null;
+    for (let tries = 0; tries < 3 && !room; tries++) {
+      code = '';
+      for (let i = 0; i < 4; i++) code += CODE_ABC[Math.floor(Math.random() * CODE_ABC.length)];
+      const name = 'wb-' + code.toLowerCase();
+      try { room = await (NET.lobby.p2p ? NET.lobby.join(name, { hub: true }) : NET.lobby.join(name)); }
+      catch (e) { room = null; if (!e || e.type !== 'unavailable-id') break; }   // only retry when the code was taken
+    }
+    $('#hostBtn').textContent = 'Host a game';
+    try {
+      if (!room) throw new Error('no room');
+      NET.named = room; NET.role = 'host'; NET.code = code; NET.partnerPeer = null; NET.partnerName = '';
+      NET.events = []; NET.layFor = null; NET.lastSend = 0;
+      room.onPeers(() => {}, () => { closeRoom(); showOnlineError('The connection to the room was lost. Host a new game to try again.'); });
+      $('#roomCode').textContent = code;
+      setHostStatus();
+      hostLobbyPresence();
+    } catch (e) {
+      showOnlineError('Could not open a room right now. Try again in a moment.');
+    }
+    $('#hostBtn').disabled = false;
+    readForm(); showOverlays();
+  }
+  function setHostStatus() {
+    const st = $('#hostStatus');
+    st.classList.toggle('ok', !!NET.partnerPeer);
+    $('#hostStatusText').textContent = NET.partnerPeer
+      ? `${NET.partnerName || 'Player 2'} joined. Press Start when you're both ready.`
+      : 'Waiting for Player 2 to join. Send them the code.';
+  }
+  function closeRoom() {
+    if (NET.named) NET.named.leave().catch(() => {});
+    if (NET.lobby) NET.lobby.presence({ wb: null }).catch(() => {});
+    NET.named = null; NET.role = 'local'; NET.code = ''; NET.partnerPeer = null; NET.partnerName = '';
+    if (S && S.mode !== 'setup') { S = newState('setup'); }
+    readForm(); hudCache = ''; updateHud(); showOverlays();
+  }
+  $('#hostBtn').addEventListener('click', hostGame);
+  $('#closeRoomBtn').addEventListener('click', closeRoom);
+  $('#copyCodeBtn').addEventListener('click', () => {
+    const btn = $('#copyCodeBtn');
+    const done = (ok) => { btn.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(() => { btn.textContent = 'Copy code'; }, 1500); };
+    try { navigator.clipboard.writeText(NET.code).then(() => done(true), () => done(false)); } catch (e) { done(false); }
+  });
+
+  // Host: read Player 2's paddle, launch and pause from their presence.
+  function hostNetRead() {
+    if (!NET.named) return;
+    const peers = NET.named.peers();
+    let partner = NET.partnerPeer ? peers.find((p) => p.peer === NET.partnerPeer && !p.sameTab) : null;
+    if (!partner && NET.partnerPeer) {
+      NET.partnerPeer = null;
+      if (S.mode === 'play') { S.mode = 'paused'; setPauseNote(`${settings.names[1]} disconnected. Wait for them to come back, or close the room.`); }
+      setHostStatus(); hostLobbyPresence(); readForm(); showOverlays();
+    }
+    if (!partner) {
+      const cand = peers.find((p) => !p.sameTab && p.presence && p.presence.role === 'guest');
+      if (cand) {
+        partner = cand; NET.partnerPeer = cand.peer;
+        NET.seenL = cand.presence.l; NET.seenPz = cand.presence.pz;
+        NET.partnerName = cleanName(cand.presence.name, 'Player 2');
+        settings.names[1] = NET.partnerName;
+        if (S.mode === 'paused') setPauseNote(`${NET.partnerName} is back. Press Resume.`);
+        setHostStatus(); hostLobbyPresence(); readForm(); showOverlays();
+      }
+    }
+    if (!partner) return;
+    const pr = partner.presence || {};
+    const nm = cleanName(pr.name, 'Player 2');
+    if (nm !== NET.partnerName) { NET.partnerName = nm; settings.names[1] = nm; setHostStatus(); }
+    const p = S.paddles[1];
+    if (p && typeof pr.cx === 'number' && isFinite(pr.cx)) p.x = clamp(pr.cx - p.w / 2, 0, W - p.w);
+    if (pr.l !== NET.seenL) { NET.seenL = pr.l; if (S.mode === 'play') launch(1); }
+    if (pr.pz !== NET.seenPz) { NET.seenPz = pr.pz; if (S.mode === 'play' || S.mode === 'paused') togglePause(); }
+  }
+
+  // Host: share the whole game picture about 30 times a second.
+  function hostNetSend() {
+    if (!NET.named) return;
+    const now = performance.now();
+    if (now - NET.lastSend < 33) return;
+    NET.lastSend = now;
+    if (NET.layFor !== layout) { NET.layFor = layout; NET.layEnc = encodeLayout(layout); NET.layN++; NET.layEnc.k = NET.layN; }
+    const g = {
+      m: S.mode, s: S.score, h: S.hearts, a: bitsToB64(S.bricks.map((b) => b.alive)), al: S.alive, tot: S.total,
+      st: S.stats, sv: S.saves, t: Math.round(S.time * 100) / 100, sl: Math.max(0, Math.round((S.slowUntil - S.time) * 10) / 10),
+      p: S.paddles.map((p) => [Math.round(p.x), Math.round(p.w)]),
+      b: S.balls.map((b) => [Math.round(b.x), Math.round(b.y), Math.round(b.vx), Math.round(b.vy), b.owner, b.stuck ? 1 : 0]),
+      c: S.caps.map((c) => [Math.round(c.x), Math.round(c.y), CAP_TYPES.indexOf(c.type)]),
+      e: NET.events, pc: settings.pace,
+    };
+    NET.named.presence({ role: 'host', v: 1, names: settings.names, gp: NET.partnerPeer || null, lay: NET.layEnc, g }).catch(() => {});
+  }
+
+  // ---------- online: joining ----------
+  async function joinGame(code) {
+    code = String(code || '').toUpperCase();
+    if (!NET.lobby || NET.role !== 'local') return;
+    if (!/^[A-Z]{4}$/.test(code)) { showOnlineError('Room codes are 4 letters, like KQTR.'); return; }
+    showOnlineError('');
+    ensureAudio(); readForm();
+    $('#joinBtn').disabled = true; $('#joinBtn').textContent = 'Joining…';
+    try {
+      const room = await NET.lobby.join('wb-' + code.toLowerCase());
+      Object.assign(NET, {
+        named: room, role: 'guest', code, myName: settings.names[0], amPlayer: false, myTarget: null, sentCx: null,
+        launchCount: 0, pauseCount: 0, hostPres: null, layK: null, seenEv: -1, gotSnap: false, seenHost: false,
+        hostMissing: 0, joinedAt: performance.now(), hostGone: false, endShownFor: null,
+      });
+      room.onPeers(() => {}, () => guestHostGone('The connection to the room was lost.'));
+      sendGuest();
+      $('#gwTitle').textContent = 'Joining room ' + code;
+      $('#gwText').textContent = 'Looking for the host…';
+      $('#gwStatus').classList.remove('ok');
+      if (document.activeElement) document.activeElement.blur();
+    } catch (e) {
+      showOnlineError('Could not join that room. Check the code and try again.');
+    }
+    $('#joinBtn').disabled = false; $('#joinBtn').textContent = 'Join';
+    showOverlays();
+  }
+  $('#joinBtn').addEventListener('click', () => joinGame($('#joinCode').value));
+
+  function sendGuest() {
+    if (NET.role !== 'guest' || !NET.named) return;
+    NET.named.presence({ role: 'guest', name: NET.myName, cx: NET.sentCx, l: NET.launchCount, pz: NET.pauseCount }).catch(() => {});
+  }
+  function guestLaunch() { if (!NET.amPlayer) return; NET.launchCount++; sendGuest(); }
+  function guestPause() { if (!NET.amPlayer) return; NET.pauseCount++; sendGuest(); }
+
+  function leaveRoom() {
+    if (NET.named) NET.named.leave().catch(() => {});
+    NET.named = null; NET.role = 'local'; NET.code = ''; NET.amPlayer = false; NET.hostGone = false;
+    settings.names = ['Player 1', 'Player 2'];
+    preview();
+  }
+  $('#leaveBtn').addEventListener('click', leaveRoom);
+  $('#endLeaveBtn').addEventListener('click', leaveRoom);
+
+  function guestHostGone(text) {
+    if (NET.role !== 'guest') return;
+    NET.hostGone = true;
+    $('#gwTitle').textContent = text || 'The host closed the game';
+    $('#gwText').textContent = 'Leave the room to go back to the start screen.';
+    $('#gwStatus').classList.add('ok');
+    $('#leaveBtn').textContent = 'Back to start';
+    showOverlays();
+  }
+
+  // Guest: rebuild the picture from the host's latest snapshot.
+  function applySnapshot(pr) {
+    const g = pr.g;
+    if (!g || typeof g !== 'object' || !pr.lay || typeof pr.lay !== 'object') return;
+    const prevMode = S ? S.mode : null;
+    let fresh = false;
+    if (pr.lay.k !== NET.layK || !S) {
+      NET.layK = pr.lay.k;
+      layout = decodeLayout(pr.lay);
+      settings.players = 2;
+      S = newState('setup');
+      fresh = true;
+    }
+    if (Array.isArray(pr.names)) settings.names = [cleanName(pr.names[0], 'Player 1'), cleanName(pr.names[1], 'Player 2')];
+    settings.pace = PACE[g.pc] ? g.pc : 'normal';
+    const wasPlayer = NET.amPlayer;
+    NET.amPlayer = !!NET.myPeer && pr.gp === NET.myPeer;
+    const mode = MODES.includes(g.m) ? g.m : 'setup';
+
+    // bricks
+    const alive = b64ToBits(g.a, S.bricks.length);
+    const cs = layout.cell;
+    S.bricks.forEach((b, i) => {
+      const now = !!alive[i];
+      if (b.alive && !now && !fresh && NET.gotSnap) { burst(b.x + cs / 2, b.y + cs / 2, b.color, 7); brickSound(1 + (S.combo = (S.combo || 0) + 1) % 10); }
+      b.alive = now;
+    });
+    S.alive = num(g.al, S.bricks.filter((b) => b.alive).length); S.total = num(g.tot, S.bricks.length);
+    S.score = num(g.s); S.hearts = clamp(num(g.h, MAX_HEARTS), 0, MAX_HEARTS);
+    S.stats = [num(g.st && g.st[0]), num(g.st && g.st[1])]; S.saves = [num(g.sv && g.sv[0]), num(g.sv && g.sv[1])];
+    S.time = num(g.t); S.slowUntil = S.time + num(g.sl);
+
+    // paddles
+    if (Array.isArray(g.p)) g.p.slice(0, 2).forEach((pp, i) => {
+      const p = S.paddles[i]; if (!p || !Array.isArray(pp)) return;
+      p.w = clamp(num(pp[1], PADDLE_W), 40, 260);
+      if (i === 1) NET.snapP2x = num(pp[0], p.x);
+      if (i === 1 && NET.amPlayer) return;     // my own paddle is moved locally
+      p.x = clamp(num(pp[0], p.x), 0, W - p.w);
+    });
+    if (NET.amPlayer && (!wasPlayer || fresh)) { NET.myX = NET.snapP2x; NET.myTarget = null; }
+
+    // balls and capsules
+    const old = S.balls;
+    S.balls = (Array.isArray(g.b) ? g.b.slice(0, 16) : []).map((a, i) => ({
+      sx: num(a[0]), sy: num(a[1]), vx: num(a[2]), vy: num(a[3]), owner: a[4] === 1 ? 1 : 0, stuck: !!a[5], r: 7,
+      x: num(a[0]), y: num(a[1]), trail: old[i] ? old[i].trail : [],
+    }));
+    S.caps = (Array.isArray(g.c) ? g.c.slice(0, 20) : []).map((a) => ({ sx: num(a[0]), sy: num(a[1]), x: num(a[0]), y: num(a[1]), type: CAP_TYPES[a[2]] || 'multi' }));
+
+    // things that happened on the host
+    const evs = Array.isArray(g.e) ? g.e : [];
+    const maxId = evs.reduce((m, e) => Math.max(m, num(e[0], -1)), -1);
+    if (NET.seenEv < 0 || fresh) NET.seenEv = maxId;
+    for (const e of evs) {
+      if (!Array.isArray(e) || num(e[0], -1) <= NET.seenEv) continue;
+      const kind = e[1];
+      if (kind === 'f' && typeof e[4] === 'string') S.texts.push({ x: num(e[2]), y: num(e[3]), text: e[4].slice(0, 24), color: PCOL[e[5]] || C.gold, life: 1.1 });
+      else if (kind === 'l') { if (!reduceMotion) S.shake = 0.35; sndLost(); }
+      else if (kind === 'h') { const p = S.paddles[e[2] === 1 ? 1 : 0]; if (p) p.flash = 1; sndPaddle(); S.combo = 0; }
+      else if (kind === 'pw') sndPower();
+      else if (kind === 'w') sndWin();
+    }
+    NET.seenEv = Math.max(NET.seenEv, maxId);
+
+    S.mode = mode;
+    NET.gotSnap = true;
+    if ((mode === 'won' || mode === 'lost') && NET.endShownFor !== mode + NET.layK + ':' + S.score) {
+      NET.endShownFor = mode + NET.layK + ':' + S.score;
+      renderEnd({ won: mode === 'won', text: layout.text, time: S.time, alive: S.alive, total: S.total, score: S.score, stats: S.stats, saves: S.saves, names: settings.names, players: 2 });
+    }
+    if (mode === 'paused') setPauseNote(NET.amPlayer ? '' : 'The players paused the game.');
+    if (mode === 'setup') {
+      $('#gwTitle').textContent = 'In room ' + NET.code + (NET.amPlayer ? ' as Player 2' : ' as a watcher');
+      $('#gwText').textContent = `Waiting for ${settings.names[0]} to start. The word is “${layout.text}”.`;
+      $('#gwStatus').classList.add('ok');
+    }
+    if (prevMode !== mode || fresh) { hudCache = ''; showOverlays(); }
+  }
+
+  function guestFrame(dt) {
+    if (!NET.named) return;
+    const peers = NET.named.peers();
+    const me = peers.find((p) => p.sameTab);
+    if (me) NET.myPeer = me.peer;
+    const host = peers.find((p) => !p.sameTab && p.presence && p.presence.role === 'host');
+    if (!host) {
+      NET.hostMissing += dt;
+      if (!NET.hostGone && NET.seenHost && NET.hostMissing > 3) guestHostGone('The host closed the game');
+      if (!NET.hostGone && !NET.seenHost && performance.now() - NET.joinedAt > 8000) guestHostGone(`No game found with code ${NET.code}`);
+      return;
+    }
+    NET.hostMissing = 0; NET.seenHost = true;
+    if (host.presence !== NET.hostPres) {
+      NET.hostPres = host.presence; NET.recvAt = performance.now();
+      try { applySnapshot(host.presence); } catch (e) { /* ignore a bad snapshot */ }
+    }
+    if (!S || !NET.gotSnap) return;
+
+    // my paddle moves right away on my screen; the host follows it
+    const p = S.paddles[1], p1 = S.paddles[0];
+    if (NET.amPlayer && p) {
+      if (S.mode === 'play') {
+        const dir = ((keys.has('d') || keys.has('ArrowRight')) ? 1 : 0) - ((keys.has('a') || keys.has('ArrowLeft')) ? 1 : 0);
+        if (dir) { NET.myX += dir * 760 * dt; NET.myTarget = null; }
+        else if (NET.myTarget != null) NET.myX += (NET.myTarget - p.w / 2 - NET.myX) * Math.min(1, dt * 18);
+      }
+      NET.myX = clamp(NET.myX, 0, W - p.w);
+      p.x = NET.myX;
+      const cx = Math.round(NET.myX + p.w / 2);
+      if (cx !== NET.sentCx) { NET.sentCx = cx; sendGuest(); }
+    }
+
+    // fill the gap between snapshots
+    const age = S.mode === 'play' ? Math.min(0.12, (performance.now() - NET.recvAt) / 1000) : 0;
+    for (const b of S.balls) {
+      if (b.stuck) {
+        const bp = S.paddles[b.owner];
+        b.x = (b.owner === 1 && NET.amPlayer && bp) ? b.sx - (NET.snapP2x + bp.w / 2) + (bp.x + bp.w / 2) : b.sx;
+        b.y = b.sy;
+      } else {
+        b.x = b.sx + b.vx * age; b.y = b.sy + b.vy * age;
+        b.trail.push(b.x, b.y); if (b.trail.length > 12) b.trail.splice(0, 2);
+      }
+    }
+    for (const c of S.caps) c.y = c.sy + 170 * age;
+    for (const pp of S.paddles) pp.flash = Math.max(0, pp.flash - dt * 4);
+    S.shake = Math.max(0, S.shake - dt);
+  }
+
+  // ---------- main loop ----------
+  function tick(dt) {
+    if (NET.role === 'guest') guestFrame(dt);
+    else {
+      if (NET.role === 'host' && S) hostNetRead();
+      if (S && S.mode === 'play') update(dt);
+      if (NET.role === 'host' && S) hostNetSend();
+    }
+    updateEffects(dt);
+    updateHud();
+  }
+  let last = performance.now();
+  function frame(t) {
+    const dt = Math.min(0.033, Math.max(0, (t - last) / 1000)); last = t;
+    tick(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+  preview().then(() => requestAnimationFrame(frame));
+  document.fonts && document.fonts.ready.then(() => { if (S && S.mode === 'setup' && NET.role !== 'guest') preview(); });
+  initRoom();
+
+  // test hook: lets a tester read the state and advance a background tab
+  window.__wb = { get state() { return S; }, get net() { return NET; }, step(ms = 16) { tick(ms / 1000); } };
+})();
+</script>
