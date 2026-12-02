@@ -94,6 +94,19 @@
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
   .seg label { position: relative; cursor: pointer; }
   .seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  /* brick color pickers: preset chips + three color wells (left, middle, right of the word) */
+  .colors { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .colors-title { font-size: 12px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; margin-right: 2px; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; }
+  .preset { width: 34px; height: 22px; padding: 0; border-radius: 999px; border: 1px solid var(--line); cursor: pointer; }
+  .preset[aria-pressed="true"] { outline: 2px solid var(--fg); outline-offset: 2px; }
+  .preset:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .pickers { display: flex; gap: 6px; margin-left: auto; }
+  input[type="color"] { width: 36px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--ink); cursor: pointer; }
+  input[type="color"]::-webkit-color-swatch-wrapper { padding: 3px; }
+  input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 5px; }
+  input[type="color"]::-moz-color-swatch { border: 0; border-radius: 5px; }
+  input[type="color"]:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   .seg span { display: block; padding: 7px 12px; font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; }
   .seg input:checked + span { background: var(--fg); color: var(--ink); }
   .seg input:disabled + span { opacity: 0.4; }
@@ -192,6 +205,15 @@
               <input type="text" id="name2" maxlength="14" value="Player 2">
             </label>
           </div>
+          <div class="colors">
+            <span class="colors-title">Brick colors</span>
+            <div class="presets" id="presets"></div>
+            <div class="pickers">
+              <input type="color" id="col1" value="#ff7a59" aria-label="Left color" title="Left color">
+              <input type="color" id="col2" value="#ffd166" aria-label="Middle color" title="Middle color">
+              <input type="color" id="col3" value="#4cc9f0" aria-label="Right color" title="Right color">
+            </div>
+          </div>
           <div class="opts">
             <div class="seg" role="radiogroup" aria-label="Where to play">
               <label><input type="radio" name="where" id="whLocal" value="local" checked><span>Same screen</span></label>
@@ -266,7 +288,10 @@
         <div class="card" style="width:auto; align-items:center; text-align:center">
           <h2>Paused</h2>
           <p id="pauseNote" hidden></p>
-          <button class="btn" type="button" id="resumeBtn">Resume</button>
+          <div class="row" style="justify-content:center">
+            <button class="btn ghost" type="button" id="quitBtn">Quit to menu</button>
+            <button class="btn" type="button" id="resumeBtn">Resume</button>
+          </div>
         </div>
       </div>
     </div>
@@ -358,9 +383,22 @@
     return { data, cw, ch, bx: x0, by: y0, bw: x1 - x0 + 1, bh: y1 - y0 + 1 };
   }
 
-  function brickColors(r, c, rows, cols) {
+  // Brick colors: a left -> middle -> right gradient across the word, a little darker toward the bottom.
+  const DEFAULT_COLORS = ['#ff7a59', '#ffd166', '#4cc9f0'];
+  const PRESETS = [
+    ['Sunset', DEFAULT_COLORS],
+    ['Neon', ['#f72585', '#7209b7', '#4cc9f0']],
+    ['Ocean', ['#0077b6', '#00b4d8', '#90e0ef']],
+    ['Forest', ['#2d6a4f', '#95d5b2', '#ffd166']],
+    ['Candy', ['#ff8fab', '#ffc8dd', '#bde0fe']],
+    ['Fire', ['#d00000', '#ff7b00', '#ffd000']],
+  ];
+  const isHex = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+  const cleanColors = (a) => (Array.isArray(a) && a.length === 3 && a.every(isHex) ? a.map((v) => v.toLowerCase()) : DEFAULT_COLORS.slice());
+  function brickColors(r, c, rows, cols, colors) {
+    const [a, m, b] = cleanColors(colors).map(hex);
     const t = cols > 1 ? c / (cols - 1) : 0.5;
-    let col = t < 0.5 ? mix(RGB.p1, RGB.gold, t * 2) : mix(RGB.gold, RGB.p2, (t - 0.5) * 2);
+    let col = t < 0.5 ? mix(a, m, t * 2) : mix(m, b, (t - 0.5) * 2);
     col = mix(col, RGB.ink, (r / Math.max(1, rows - 1)) * 0.18);
     return { color: rgb(col), light: rgb(mix(col, [255, 255, 255], 0.45)) };
   }
@@ -386,14 +424,14 @@
         const sx = Math.floor(m.bx + (c + (i + 0.5) / 4) * sw), sy = Math.floor(m.by + (r + (j + 0.5) / 4) * sh);
         if (m.data[(sy * m.cw + sx) * 4 + 3] > 110) hit++;
       }
-      if (hit >= 7) cells.push(Object.assign({ r, c, power: Math.random() < 0.05 }, brickColors(r, c, rows, cols)));
+      if (hit >= 7) cells.push(Object.assign({ r, c, power: Math.random() < 0.05 }, brickColors(r, c, rows, cols, settings.colors)));
     }
     const x0 = Math.round((W - cols * cell) / 2), y0 = Math.round(AREA.y + (AREA.h - rows * cell) / 2);
-    return { text, cells, cols, rows, cell, x0, y0 };
+    return { text, cells, cols, rows, cell, x0, y0, colors: settings.colors.slice() };
   }
 
   // ---------- settings and state ----------
-  const settings = { word: 'HELLO', names: ['Player 1', 'Player 2'], players: 2, pace: 'normal', where: 'local' };
+  const settings = { word: 'HELLO', names: ['Player 1', 'Player 2'], players: 2, pace: 'normal', where: 'local', colors: DEFAULT_COLORS.slice() };
   let layout = null;
   let S = null;
 
@@ -846,6 +884,7 @@
     endEl.hidden = waiting || !(S.mode === 'won' || S.mode === 'lost');
     pausedEl.hidden = waiting || S.mode !== 'paused';
     $('#againBtn').hidden = guest; $('#newWordBtn').hidden = guest;
+    $('#quitBtn').textContent = guest ? 'Leave game' : 'Quit to menu';
     $('#endNote').hidden = !guest; $('#endLeaveBtn').hidden = !guest;
     $('#pauseBtn').textContent = S.mode === 'paused' ? 'Resume' : 'Pause';
     $('#pauseBtn').disabled = waiting || !(S.mode === 'play' || S.mode === 'paused');
@@ -899,6 +938,8 @@
     const n1 = cleanName($('#name1').value, 'Player 1');
     const n2 = settings.where === 'online' ? (NET.partnerName || 'Player 2') : cleanName($('#name2').value, 'Player 2');
     settings.names = [n1, n2];
+    settings.colors = cleanColors([$('#col1').value, $('#col2').value, $('#col3').value]);
+    paintPresets();
     $('#kn1').textContent = settings.names[0]; $('#kn2').textContent = settings.names[1];
     const online = settings.where === 'online';
     $('#name2Field').hidden = online || settings.players === 1;
@@ -930,10 +971,12 @@
   let debounce = 0;
   $('#setupForm').addEventListener('input', (e) => {
     if (e.target.id === 'joinCode') { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); return; }
+    if (e.target.type === 'color') { applyColors(); return; }
     clearTimeout(debounce); debounce = setTimeout(preview, 200);
   });
   $('#setupForm').addEventListener('change', (e) => {
     if (e.target.id === 'joinCode') return;
+    if (e.target.type === 'color') { applyColors(); return; }
     if (e.target.name === 'where' && !$('#whOnline').checked && NET.role === 'host') closeRoom();
     clearTimeout(debounce); preview();
   });
@@ -965,6 +1008,43 @@
     $('#pauseBtn').blur();
   });
   $('#resumeBtn').addEventListener('click', () => { if (NET.role === 'guest') guestPause(); else togglePause(); });
+
+  // Quit from the pause screen: back to the start menu. Player 2 online leaves the room instead.
+  function quitToMenu() {
+    if (NET.role === 'guest') { leaveRoom(); return; }
+    S = newState('setup'); setPauseNote(''); hudCache = ''; updateHud();
+    if (NET.role === 'host') hostLobbyPresence();
+    readForm(); showOverlays();
+  }
+  $('#quitBtn').addEventListener('click', quitToMenu);
+
+  // Brick colors: presets, the three color wells, and remembering the last choice on this computer.
+  const presetBox = $('#presets');
+  for (const [name, cols] of PRESETS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'preset'; b.title = name; b.setAttribute('aria-label', name + ' colors');
+    b.style.background = `linear-gradient(90deg, ${cols[0]}, ${cols[1]}, ${cols[2]})`;
+    b.dataset.colors = cols.join(',');
+    b.addEventListener('click', () => { $('#col1').value = cols[0]; $('#col2').value = cols[1]; $('#col3').value = cols[2]; applyColors(); });
+    presetBox.appendChild(b);
+  }
+  function paintPresets() {
+    const key = settings.colors.join(',');
+    presetBox.querySelectorAll('.preset').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.colors === key)));
+  }
+  function applyColors() {
+    readForm();
+    try { localStorage.setItem('wb-colors', JSON.stringify(settings.colors)); } catch (e) {}
+    if (!layout || NET.role === 'guest') return;
+    layout.colors = settings.colors.slice();
+    for (const cl of layout.cells) Object.assign(cl, brickColors(cl.r, cl.c, layout.rows, layout.cols, layout.colors));
+    if (S) for (const b of S.bricks) Object.assign(b, brickColors(b.r, b.c, layout.rows, layout.cols, layout.colors));
+    NET.layFor = null;   // host: send the new colors to Player 2
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem('wb-colors') || 'null');
+    if (saved) { const c = cleanColors(saved); $('#col1').value = c[0]; $('#col2').value = c[1]; $('#col3').value = c[2]; }
+  } catch (e) {}
   function paintSound() { $('#soundBtn').textContent = muted ? 'Sound off' : 'Sound on'; }
   $('#soundBtn').addEventListener('click', () => {
     muted = !muted; ensureAudio(); paintSound();
@@ -991,15 +1071,16 @@
     const filled = new Array(L.cols * L.rows).fill(0);
     const power = [];
     L.cells.forEach((cl, i) => { filled[cl.r * L.cols + cl.c] = 1; if (cl.power) power.push(i); });
-    return { t: L.text, cols: L.cols, rows: L.rows, cell: L.cell, x0: L.x0, y0: L.y0, m: bitsToB64(filled), pw: power };
+    return { t: L.text, cols: L.cols, rows: L.rows, cell: L.cell, x0: L.x0, y0: L.y0, m: bitsToB64(filled), pw: power, co: cleanColors(L.colors) };
   }
   function decodeLayout(e) {
     const cols = clamp(Math.floor(num(e.cols)), 0, 200), rows = clamp(Math.floor(num(e.rows)), 0, 80);
     const cell = clamp(num(e.cell, 12), 4, 40);
     const filled = b64ToBits(e.m, cols * rows);
+    const colors = cleanColors(e.co);
     const cells = [];
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-      if (filled[r * cols + c]) cells.push(Object.assign({ r, c, power: false }, brickColors(r, c, rows, cols)));
+      if (filled[r * cols + c]) cells.push(Object.assign({ r, c, power: false }, brickColors(r, c, rows, cols, colors)));
     }
     if (Array.isArray(e.pw)) for (const i of e.pw) if (cells[i]) cells[i].power = true;
     const text = typeof e.t === 'string' ? e.t.slice(0, 30) : '';
@@ -1302,7 +1383,7 @@
     try {
       const room = await NET.lobby.join('wb-' + code.toLowerCase());
       Object.assign(NET, {
-        named: room, role: 'guest', code, myName: settings.names[0], amPlayer: false, myTarget: null, sentCx: null,
+        named: room, role: 'guest', code, myName: settings.names[0] === 'Player 1' ? 'Player 2' : settings.names[0], amPlayer: false, myTarget: null, sentCx: null,
         launchCount: 0, pauseCount: 0, hostPres: null, layK: null, seenEv: -1, gotSnap: false, seenHost: false,
         hostMissing: 0, joinedAt: performance.now(), hostGone: false, endShownFor: null,
       });
@@ -1435,10 +1516,11 @@
     if (!host) {
       NET.hostMissing += dt;
       if (!NET.hostGone && NET.seenHost && NET.hostMissing > 3) guestHostGone('The host closed the game');
-      if (!NET.hostGone && !NET.seenHost && performance.now() - NET.joinedAt > 8000) guestHostGone(`No game found with code ${NET.code}`);
+      if (!NET.hostGone && !NET.seenHost && performance.now() - NET.joinedAt > 15000) guestHostGone(`No game found with code ${NET.code}`);
       return;
     }
     NET.hostMissing = 0; NET.seenHost = true;
+    if (NET.hostGone) { NET.hostGone = false; $('#leaveBtn').textContent = 'Leave room'; NET.hostPres = null; showOverlays(); }   // the host showed up late: carry on
     if (host.presence !== NET.hostPres) {
       NET.hostPres = host.presence; NET.recvAt = performance.now();
       try { applySnapshot(host.presence); } catch (e) { /* ignore a bad snapshot */ }
@@ -1477,7 +1559,9 @@
   }
 
   // ---------- main loop ----------
+  let lastTickAt = 0;
   function tick(dt) {
+    lastTickAt = performance.now();
     if (NET.role === 'guest') guestFrame(dt);
     else {
       if (NET.role === 'host' && S) hostNetRead();
@@ -1495,6 +1579,13 @@
     requestAnimationFrame(frame);
   }
   preview().then(() => requestAnimationFrame(frame));
+  // When the host's tab is in the background the browser stops drawing frames. Keep the room
+  // talking anyway (Player 2 can join, sees the waiting screen); the game itself waits.
+  setInterval(() => {
+    if (NET.role !== 'host' || !S || performance.now() - lastTickAt < 400) return;
+    hostNetRead();
+    NET.lastSend = 0; hostNetSend();
+  }, 500);
   document.fonts && document.fonts.ready.then(() => { if (S && S.mode === 'setup' && NET.role !== 'guest') preview(); });
   initRoom();
 
